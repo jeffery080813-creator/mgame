@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三角形孔明棋 - 自動回放版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --wood-dark: #3d2b1f;
+            --wood-light: #5d4037;
+            --peg-red: radial-gradient(circle at 35% 35%, #ff5252, #b71c1c);
+            --peg-gold: radial-gradient(circle at 35% 35%, #ffd740, #ff8f00);
+            --peg-history: radial-gradient(circle at 35% 35%, #94a3b8, #475569);
+        }
+
+        body {
+            background-color: #0f172a;
+            color: #f1f5f9;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
+        }
+
+        .layout {
+            display: flex;
+            gap: 24px;
+            width: 100%;
+            max-width: 1100px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .board-section {
+            flex: 1;
+            min-width: 400px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .game-board {
+            background: linear-gradient(145deg, #4e342e, #3d2b1f);
+            padding: 50px;
+            border-radius: 40px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
+            border: 8px solid #2d1b15;
+            position: relative;
+        }
+
+        .triangle-row {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        .row-index {
+            position: absolute;
+            left: -35px;
+            color: #8d6e63;
+            font-weight: bold;
+            font-size: 0.8rem;
+        }
+
+        .slot {
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .hole-shadow {
+            background: #1a110e;
+            border-radius: 50%;
+            box-shadow: inset 0 4px 8px rgba(0,0,0,0.8);
+            width: 60%;
+            height: 60%;
+        }
+
+        .peg {
+            border-radius: 50%;
+            position: absolute;
+            z-index: 10;
+            box-shadow: 0 6px 10px rgba(0,0,0,0.5);
+            width: 90%;
+            height: 90%;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            pointer-events: none;
+        }
+
+        .peg.active { background: var(--peg-red); }
+        .peg.selected { background: var(--peg-gold); transform: scale(1.1) translateY(-8px); z-index: 20; }
+        .peg.history { background: var(--peg-history); opacity: 0.9; transform: scale(0.95); }
+
+        .history-panel {
+            width: 320px;
+            background: #1e293b;
+            border-radius: 24px;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid #334155;
+            max-height: 650px;
+        }
+
+        .history-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid #334155;
+        }
+
+        .history-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+        }
+
+        .history-item {
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            background: rgba(255,255,255,0.03);
+            border-radius: 12px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+        }
+
+        .history-item.active { background: #334155; border-color: #fbbf24; }
+        .history-item.playing { border-color: #10b981; background: rgba(16, 185, 129, 0.1); }
+
+        .btn {
+            padding: 10px 20px;
+            border-radius: 12px;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+
+        .btn-main { background: #8d6e63; color: white; box-shadow: 0 4px 0 #5d4037; }
+        .btn-main:hover { background: #a1887f; }
+        .btn-main:active { transform: translateY(2px); box-shadow: 0 2px 0 #5d4037; }
+
+        .btn-play { background: #10b981; color: white; box-shadow: 0 4px 0 #064e3b; }
+        .btn-play:hover { background: #34d399; }
+        .btn-play:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+
+        .level-chip {
+            padding: 6px 14px;
+            background: #334155;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .level-chip.active { background: #8d6e63; color: white; }
+    </style>
+</head>
+<body>
+
+    <h1 class="text-3xl font-black mb-6 tracking-widest text-orange-200 uppercase">Triangle Solitaire</h1>
+
+    <div class="layout">
+        <div class="board-section">
+            <div class="flex gap-3 mb-6">
+                <div class="level-chip active" id="l4" onclick="changeLevel(4)">4 Layers</div>
+                <div class="level-chip" id="l5" onclick="changeLevel(5)">5 Layers</div>
+                <div class="level-chip" id="l6" onclick="changeLevel(6)">6 Layers</div>
+            </div>
+
+            <div id="mode-hint" class="bg-blue-900/40 text-blue-200 px-5 py-2 rounded-full text-xs mb-6 border border-blue-800 font-medium">
+                🛠️ 設置模式：點擊孔位自定義起始位置
+            </div>
+
+            <div class="game-board" id="board-container"></div>
+
+            <div class="mt-8 flex gap-4">
+                <button id="mode-btn" class="btn btn-main min-w-[120px]" onclick="toggleMode()">開始遊戲</button>
+                <button class="btn bg-slate-700 text-slate-300" onclick="resetConfig()">清空棋盤</button>
+            </div>
+        </div>
+
+        <div class="history-panel">
+            <div class="history-header">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-bold text-lg">移動記錄</h3>
+                    <button class="text-xs text-orange-300 hover:underline" onclick="undo()">悔棋</button>
+                </div>
+                <button id="autoplay-btn" class="btn btn-play w-full mb-2" onclick="startAutoplay()" disabled>
+                    ▶ 播放路線
+                </button>
+            </div>
+            
+            <div class="history-list" id="log-container">
+                <div class="text-slate-500 text-center mt-10 text-sm">尚未開始遊戲</div>
+            </div>
+
+            <div id="playback-overlay" class="hidden p-3 bg-green-900/50 text-green-100 text-xs text-center border-t border-green-700">
+                正在自動回放中... <button class="underline ml-2 font-bold" onclick="stopAutoplay()">停止</button>
+            </div>
+            
+            <div class="p-4 border-t border-slate-700 bg-slate-800/50 rounded-b-24px">
+                <div class="flex justify-between items-center">
+                    <span class="text-slate-400 text-sm">剩餘：<span class="font-bold text-orange-400" id="peg-count">0</span></span>
+                    <span class="text-[10px] text-slate-500">歷史步數: <span id="history-total">0</span></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentLevel = 4;
+        let board = [];
+        let history = []; 
+        let isPlayMode = false;
+        let selectedPos = null;
+        let viewIndex = -1; 
+        let autoplayTimer = null;
+
+        function changeLevel(level) {
+            currentLevel = level;
+            document.querySelectorAll('.level-chip').forEach(c => c.classList.remove('active'));
+            document.getElementById(`l${level}`).classList.add('active');
+            stopAutoplay();
+            isPlayMode = false;
+            history = [];
+            viewIndex = -1;
+            resetConfig();
+        }
+
+        function resetConfig() {
+            board = Array.from({ length: currentLevel }, (_, r) => 
+                Array.from({ length: r + 1 }, () => 1)
+            );
+            if (board[0]) board[0][0] = 0;
+            render();
+            updateUI();
+        }
+
+        function toggleMode() {
+            stopAutoplay();
+            if (isPlayMode) {
+                if (confirm("返回設置模式將會清空記錄，確定嗎？")) {
+                    isPlayMode = false;
+                    history = [];
+                    viewIndex = -1;
+                }
+            } else {
+                const count = board.flat().filter(v => v === 1).length;
+                if (count < 2) return;
+                isPlayMode = true;
+                // 存入初始快照
+                history = [{
+                    board: JSON.parse(JSON.stringify(board)),
+                    move: "開局配置",
+                    desc: "已完成棋盤設置"
+                }];
+            }
+            selectedPos = null;
+            render();
+            updateUI();
+        }
+
+        function updateUI() {
+            const btn = document.getElementById('mode-btn');
+            const hint = document.getElementById('mode-hint');
+            const playBtn = document.getElementById('autoplay-btn');
+            
+            btn.innerText = isPlayMode ? "重設棋盤" : "開始遊戲";
+            hint.innerHTML = isPlayMode ? "🎮 遊戲模式：點擊棋子進行跳躍" : "🛠️ 設置模式：點擊孔位自定義起始位置";
+            hint.className = isPlayMode ? "bg-green-900/40 text-green-200 px-5 py-2 rounded-full text-xs mb-6 border border-green-800 font-medium" : "bg-blue-900/40 text-blue-200 px-5 py-2 rounded-full text-xs mb-6 border border-blue-800 font-medium";
+            
+            playBtn.disabled = history.length < 2;
+            document.getElementById('history-total').innerText = Math.max(0, history.length - 1);
+
+            renderLog();
+        }
+
+        function render() {
+            const container = document.getElementById('board-container');
+            container.innerHTML = '';
+            
+            const displayBoard = (viewIndex === -1) ? board : history[viewIndex].board;
+            const size = currentLevel === 4 ? 64 : (currentLevel === 5 ? 54 : 44);
+            const gap = currentLevel === 4 ? 20 : (currentLevel === 5 ? 15 : 12);
+
+            for (let r = 0; r < currentLevel; r++) {
+                const row = document.createElement('div');
+                row.className = 'triangle-row';
+                row.style.gap = gap + 'px';
+                row.style.marginBottom = gap + 'px';
+
+                // 列座標提示
+                const label = document.createElement('div');
+                label.className = 'row-index';
+                label.innerText = `R${r}`;
+                row.appendChild(label);
+
+                for (let c = 0; c <= r; c++) {
+                    const slot = document.createElement('div');
+                    slot.className = 'slot';
+                    slot.style.width = size + 'px';
+                    slot.style.height = size + 'px';
+                    slot.onclick = () => handleClick(r, c);
+
+                    const hole = document.createElement('div');
+                    hole.className = 'hole-shadow';
+                    slot.appendChild(hole);
+
+                    if (displayBoard[r][c] === 1) {
+                        const peg = document.createElement('div');
+                        peg.className = 'peg active';
+                        if (selectedPos && selectedPos.r === r && selectedPos.c === c) peg.classList.add('selected');
+                        if (viewIndex !== -1) peg.classList.add('history');
+                        slot.appendChild(peg);
+                    }
+                    row.appendChild(slot);
+                }
+                container.appendChild(row);
+            }
+            document.getElementById('peg-count').innerText = displayBoard.flat().filter(v => v === 1).length;
+        }
+
+        function handleClick(r, c) {
+            if (autoplayTimer) {
+                stopAutoplay();
+                return;
+            }
+            if (viewIndex !== -1) {
+                exitView();
+                return;
+            }
+
+            if (!isPlayMode) {
+                board[r][c] = board[r][c] === 1 ? 0 : 1;
+            } else {
+                if (board[r][c] === 1) {
+                    selectedPos = (selectedPos && selectedPos.r === r && selectedPos.c === c) ? null : { r, c };
+                } else if (selectedPos) {
+                    processMove(selectedPos.r, selectedPos.c, r, c);
+                }
+            }
+            render();
+        }
+
+        function processMove(fr, fc, tr, tc) {
+            const dr = tr - fr;
+            const dc = tc - fc;
+            let moveOk = false;
+            let mr, mc;
+
+            if (dr === 0 && Math.abs(dc) === 2) { moveOk = true; mr = fr; mc = fc + dc/2; }
+            else if (Math.abs(dr) === 2 && dc === 0) { moveOk = true; mr = fr + dr/2; mc = fc; }
+            else if (Math.abs(dr) === 2 && dc === dr) { moveOk = true; mr = fr + dr/2; mc = fc + dc/2; }
+
+            if (moveOk && board[mr] && board[mr][mc] === 1) {
+                board[fr][fc] = 0;
+                board[mr][mc] = 0;
+                board[tr][tc] = 1;
+                
+                history.push({
+                    board: JSON.parse(JSON.stringify(board)),
+                    move: `(${fr},${fc}) ➔ (${tr},${tc})`,
+                    desc: `消滅了 (${mr},${mc})`
+                });
+                
+                selectedPos = null;
+                updateUI();
+            }
+        }
+
+        function renderLog() {
+            const container = document.getElementById('log-container');
+            container.innerHTML = '';
+            if (history.length === 0) {
+                container.innerHTML = '<div class="text-slate-500 text-center mt-10 text-sm italic">請在設置模式配置後點擊開始</div>';
+                return;
+            }
+
+            history.forEach((step, idx) => {
+                const item = document.createElement('div');
+                item.className = `history-item ${viewIndex === idx ? 'active' : ''}`;
+                if (autoplayTimer && viewIndex === idx) item.classList.add('playing');
+                
+                item.onclick = () => { stopAutoplay(); viewIndex = idx; render(); updateUI(); };
+                
+                item.innerHTML = `
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="font-bold text-orange-300 text-[10px]">${idx === 0 ? 'START' : 'STEP ' + idx}</span>
+                        <span class="text-[9px] text-slate-500">${idx === 0 ? 'Init' : 'Jump'}</span>
+                    </div>
+                    <div class="font-mono text-xs font-bold text-slate-200">${step.move}</div>
+                    <div class="text-[9px] text-slate-500 mt-1">${step.desc}</div>
+                `;
+                container.appendChild(item);
+            });
+            if (viewIndex === -1) container.scrollTop = container.scrollHeight;
+        }
+
+        function startAutoplay() {
+            if (history.length < 2) return;
+            stopAutoplay();
+            document.getElementById('playback-overlay').classList.remove('hidden');
+            
+            let i = 0;
+            viewIndex = i;
+            render();
+            updateUI();
+
+            autoplayTimer = setInterval(() => {
+                i++;
+                if (i >= history.length) {
+                    stopAutoplay();
+                    return;
+                }
+                viewIndex = i;
+                render();
+                updateUI();
+                
+                // 自動滾動日誌
+                const container = document.getElementById('log-container');
+                const items = container.getElementsByClassName('history-item');
+                if (items[i]) items[i].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+            }, 800); // 播放間隔 0.8 秒
+        }
+
+        function stopAutoplay() {
+            if (autoplayTimer) {
+                clearInterval(autoplayTimer);
+                autoplayTimer = null;
+            }
+            document.getElementById('playback-overlay').classList.add('hidden');
+            updateUI();
+        }
+
+        function exitView() {
+            viewIndex = -1;
+            render();
+            updateUI();
+        }
+
+        function undo() {
+            stopAutoplay();
+            if (history.length <= 1) return;
+            history.pop();
+            board = JSON.parse(JSON.stringify(history[history.length - 1].board));
+            viewIndex = -1;
+            render();
+            updateUI();
+        }
+
+        changeLevel(4);
+    </script>
+</body>
+</html>
